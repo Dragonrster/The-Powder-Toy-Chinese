@@ -94,6 +94,20 @@ public:
 	}
 };
 
+namespace
+{
+	enum FpsLimitDropdown
+	{
+		fpsLimitDropdownExact,
+		fpsLimitDropdownUncapped,
+	};
+	enum DrawLimitDropdown
+	{
+		drawLimitDropdownExact,
+		drawLimitDropdownFollowDisplay,
+	};
+};
+
 OptionsView::OptionsView() : ui::Window(ui::Point(-1, -1), ui::Point(320, 340))
 {
 	auto autoWidth = [this](ui::Component *c, int extra) {
@@ -159,6 +173,41 @@ OptionsView::OptionsView() : ui::Window(ui::Point(-1, -1), ui::Point(320, 340))
 		currentY += 20;
 		return dropDown;
 	};
+	auto addButtonWithLabel = [this, &currentY, &addLabel](String buttonText, String labelText, std::function<void ()> action) {
+		auto *button = new ui::Button(ui::Point(10, currentY), ui::Point(90, 16), buttonText);
+		button->SetActionCallback({ action });
+		scrollPanel->AddChild(button);
+		auto *label = addLabel(5, labelText);
+		currentY += 13;
+		return label;
+	};
+	auto addLimitDropDown = [this, &currentY, &autoWidth](String info, std::vector<std::pair<String, int>> options, std::function<void (bool)> action) {
+		auto *dropDown = new ui::DropDown(ui::Point(Size.X - 155, currentY), ui::Point(100, 16));
+		scrollPanel->AddChild(dropDown);
+		for (auto &option : options)
+		{
+			dropDown->AddOption(option);
+		}
+		dropDown->SetActionCallback({ [action]() {
+			action(true);
+		} });
+		auto *textbox = new ui::Textbox(ui::Point(Size.X - 51, currentY), ui::Point(36, 16));
+		textbox->SetActionCallback({ [action]() {
+			action(false);
+		} });
+		textbox->SetDefocusCallback({ [action]() {
+			action(true);
+		} });
+		textbox->SetLimit(4);
+		scrollPanel->AddChild(textbox);
+		auto *label = new ui::Label(ui::Point(8, currentY), ui::Point(Size.X - 96, 16), info);
+		label->Appearance.HorizontalAlign = ui::Appearance::AlignLeft;
+		label->Appearance.VerticalAlign = ui::Appearance::AlignMiddle;
+		scrollPanel->AddChild(label);
+		autoWidth(label, 105);
+		currentY += 20;
+		return std::make_pair(dropDown, textbox);
+	};
 	auto addSeparator = [this, &currentY]() {
 		currentY += 6;
 		auto *separator = new ui::Separator(ui::Point(0, currentY), ui::Point(Size.X, 1));
@@ -190,6 +239,23 @@ OptionsView::OptionsView() : ui::Window(ui::Point(-1, -1), ui::Point(320, 340))
 		return std::make_pair(textbox, preview);
 	};
 
+	language = addDropDown(Localization::Ref().Tr("options.language"), {
+		{ ByteString("English").FromUtf8(), 0 },
+		{ ByteString("\xe7\xae\x80\xe4\xbd\x93\xe4\xb8\xad\xe6\x96\x87").FromUtf8(), 1 },
+		{ ByteString("\xe7\xb9\x81\xe9\xab\x94\xe4\xb8\xad\xe6\x96\x87").FromUtf8(), 2 },
+		{ ByteString("Deutsch").FromUtf8(), 3 },
+		{ ByteString("Espa\xc3\xb1ol").FromUtf8(), 4 },
+		{ ByteString("Fran\xc3\xa7" "ais").FromUtf8(), 5 },
+		{ ByteString("Italiano").FromUtf8(), 6 },
+		{ ByteString("\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e").FromUtf8(), 7 },
+		{ ByteString("\xed\x95\x9c\xea\xb5\xad\xec\x96\xb4").FromUtf8(), 8 },
+		{ ByteString("Portugu\xc3\xaas").FromUtf8(), 9 },
+		{ ByteString("\xd0\xa0\xd1\x83\xd1\x81\xd1\x81\xd0\xba\xd0\xb8\xd0\xb9").FromUtf8(), 10 },
+		{ ByteString("\xe6\x96\x87\xe8\xa8\x80").FromUtf8(), 11 },
+	}, [this] {
+		c->SetLanguage(language->GetOption().second);
+	});
+	addSeparator();
 	heatSimulation = addCheckbox(0, Localization::Ref().Tr("options.heat_simulation"), Localization::Ref().Tr("options.heat_simulation.info"), [this] {
 		c->SetHeatSimulation(heatSimulation->GetChecked());
 	});
@@ -271,9 +337,27 @@ OptionsView::OptionsView() : ui::Window(ui::Point(-1, -1), ui::Point(320, 340))
 	}, [this] {
 		c->SetTemperatureScale(TempScale(temperatureScale->GetOption().second));
 	});
+	addSeparator();
+	std::tie(fpsLimit, fpsLimitText) = addLimitDropDown(Localization::Ref().Tr("options.framerate_simulation"), {
+		{ Localization::Ref().Tr("options.limit.exact"), fpsLimitDropdownExact },
+		{ Localization::Ref().Tr("options.limit.uncapped"), fpsLimitDropdownUncapped },
+	}, [this](bool defocus) {
+		UpdateFpsLimit(defocus);
+	});
+	std::tie(drawLimit, drawLimitText) = addLimitDropDown(Localization::Ref().Tr("options.framerate_rendering"), {
+		{ Localization::Ref().Tr("options.limit.exact"), drawLimitDropdownExact },
+		{ Localization::Ref().Tr("options.limit.follow_display"), drawLimitDropdownFollowDisplay },
+	}, [this](bool defocus) {
+		UpdateDrawLimit(defocus);
+	});
+	addButtonWithLabel(Localization::Ref().Tr("options.reset"), Localization::Ref().Tr("options.reset.info"), [this]{
+		c->SetFpsLimit(DefaultFpsLimit);
+		c->SetDrawLimit(DefaultDrawLimit);
+	});
+	currentY -= 6;
+	addSeparator();
 	if (FORCE_WINDOW_FRAME_OPS != forceWindowFrameOpsHandheld)
 	{
-		addSeparator();
 		std::vector<std::pair<String, int>> options;
 		int currentScale = ui::Engine::Ref().GetScale();
 		int scaleIndex = 1;
@@ -411,12 +495,9 @@ OptionsView::OptionsView() : ui::Window(ui::Point(-1, -1), ui::Point(320, 340))
 		}
 		c->SetAutoStartupRequest(checked);
 	});
-	auto *doStartupRequest = new ui::Button(ui::Point(10, currentY), ui::Point(90, 16), Localization::Ref().Tr("options.fetch_now"));
-	doStartupRequest->SetActionCallback({ [] {
+	startupRequestStatus = addButtonWithLabel(Localization::Ref().Tr("options.fetch_now"), "", []{
 		Client::Ref().BeginStartupRequest();
-	} });
-	scrollPanel->AddChild(doStartupRequest);
-	startupRequestStatus = addLabel(5, "");
+	});
 	UpdateStartupRequestStatus();
 	currentY += 13;
 	redirectStd = addCheckbox(0, Localization::Ref().Tr("options.redirect_std"), Localization::Ref().Tr("options.redirect_std.info"), [this] {
@@ -531,10 +612,11 @@ void OptionsView::UpdateStartupRequestStatus()
 	}
 }
 
-static void UpdateSettingFromString(String pres, bool isDefocus, float minVale, float maxValue, float defaultValue, auto parse, auto toTextbox, auto apply)
+template<class Value>
+static void UpdateSettingFromString(String pres, bool isDefocus, Value minVale, Value maxValue, Value defaultValue, auto parse, auto toTextbox, auto apply)
 {
 	// Parse value and determine validity
-	float value = 0;
+	Value value = Value(0);
 	bool isValid;
 	try
 	{
@@ -569,6 +651,88 @@ static void UpdateSettingFromString(String pres, bool isDefocus, float minVale, 
 
 	// If valid, apply
 	apply(value, isValid);
+}
+
+void OptionsView::UpdateFpsLimit(bool isDefocus)
+{
+	if (fpsLimit->GetOption().second == fpsLimitDropdownExact)
+	{
+		UpdateSettingFromString(fpsLimitText->GetText(), isDefocus, FpsLimitExplicit::minSane, FpsLimitExplicit::maxSane, DefaultFpsLimit.value, [](const String &s) {
+			return s.ToNumber<float>();
+		}, [this](float value) {
+			FpsLimitToInterface(FpsLimitExplicit{ value });
+		}, [this](float value, bool isValid) {
+			if (isValid)
+			{
+				c->SetFpsLimit(FpsLimitExplicit{ value });
+			}
+		});
+	}
+	else
+	{
+		fpsLimitText->Enabled = false;
+		fpsLimitText->SetText("");
+		c->SetFpsLimit(FpsLimitNone{});
+	}
+}
+
+void OptionsView::FpsLimitToInterface(SimFpsLimit limit)
+{
+	if (auto *fpsLimitExplicit = std::get_if<FpsLimitExplicit>(&limit))
+	{
+		StringBuilder sb;
+		sb << fpsLimitExplicit->value;
+		fpsLimitText->Enabled = true;
+		fpsLimitText->SetText(sb.Build());
+		fpsLimit->SetOption(fpsLimitDropdownExact);
+	}
+	else
+	{
+		fpsLimitText->Enabled = false;
+		fpsLimitText->SetText("");
+		fpsLimit->SetOption(fpsLimitDropdownUncapped);
+	}
+}
+
+void OptionsView::UpdateDrawLimit(bool isDefocus)
+{
+	if (drawLimit->GetOption().second == drawLimitDropdownExact)
+	{
+		UpdateSettingFromString(drawLimitText->GetText(), isDefocus, DrawLimitExplicit::minSane, DrawLimitExplicit::maxSane, DefaultDrawLimit.value, [](const String &s) {
+			return s.ToNumber<int>();
+		}, [this](int value) {
+			DrawLimitToInterface(DrawLimitExplicit{ value });
+		}, [this](int value, bool isValid) {
+			if (isValid)
+			{
+				c->SetDrawLimit(DrawLimitExplicit{ value });
+			}
+		});
+	}
+	else
+	{
+		drawLimitText->Enabled = false;
+		drawLimitText->SetText("");
+		c->SetDrawLimit(DrawLimitDisplay{});
+	}
+}
+
+void OptionsView::DrawLimitToInterface(DrawLimit limit)
+{
+	if (auto *drawLimitExplicit = std::get_if<DrawLimitExplicit>(&limit))
+	{
+		StringBuilder sb;
+		sb << drawLimitExplicit->value;
+		drawLimitText->Enabled = true;
+		drawLimitText->SetText(sb.Build());
+		drawLimit->SetOption(drawLimitDropdownExact);
+	}
+	else
+	{
+		drawLimitText->Enabled = false;
+		drawLimitText->SetText("");
+		drawLimit->SetOption(drawLimitDropdownFollowDisplay);
+	}
 }
 
 void OptionsView::UpdateAirTemp(String temp, bool isDefocus)
@@ -621,6 +785,10 @@ void OptionsView::NotifySettingsChanged(OptionsModel * sender)
 	{
 		titleLabel->SetText(Localization::Ref().Tr("options.title"));
 	}
+	if (language)
+	{
+		language->SetOption(sender->GetLanguage());
+	}
 
 	temperatureScale->SetOption(sender->GetTemperatureScale()); // has to happen before AmbientAirTempToTextBox is called
 	heatSimulation->SetChecked(sender->GetHeatSimulation());
@@ -640,6 +808,14 @@ void OptionsView::NotifySettingsChanged(OptionsModel * sender)
 		float pres = sender->GetEdgePressure();
 		UpdateEdgePressurePreview(pres, true);
 		EdgePressureToTextBox(pres);
+	}
+	if (!fpsLimitText->IsFocused())
+	{
+		FpsLimitToInterface(sender->GetFpsLimit());
+	}
+	if (!drawLimitText->IsFocused())
+	{
+		DrawLimitToInterface(sender->GetDrawLimit());
 	}
 	// Same for vorticity
 	if (!vorticityCoeff->IsFocused())

@@ -16,14 +16,13 @@
 #include <stack>
 
 constexpr auto currentVersion = UPSTREAM_VERSION.displayVersion;
-constexpr auto nextVersion = Version(100, 0);
+constexpr auto nextVersion = Version(101, 0);
 static_assert(!ALLOW_FAKE_NEWER_VERSION || nextVersion >= currentVersion);
 
 constexpr auto effectiveVersion = ALLOW_FAKE_NEWER_VERSION ? nextVersion : currentVersion;
 
-static void TrimAuthorsIn(Bson &b, int depth);
-static std::set<int> GetNestedSaveIDs(const Bson &j);
-static void TrimAuthorsOut(Bson &b, int depth);
+static void ConvertJsonToBson(Bson &b, Json::Value j, int depth = 0);
+static void ConvertBsonToJson(const Bson &b, Json::Value *j, int depth = 0);
 
 GameSave::GameSave(Vec2<int> newBlockSize)
 {
@@ -402,15 +401,21 @@ void GameSave::Transform(Mat2<int> transform, Vec2<int> nudge)
 			}
 		}
 		newPressure[newBpos] = pressure[bpos];
-		newVelocityX[newBpos] = velocityX[bpos];
-		newVelocityY[newBpos] = velocityY[bpos];
+		{
+			auto transformed = transform * Vec2{ velocityX[bpos], velocityY[bpos] };
+			newVelocityX[newBpos] = transformed.X;
+			newVelocityY[newBpos] = transformed.Y;
+		}
 		newAmbientHeat[newBpos] = ambientHeat[bpos];
 		newBlockAir[newBpos] = blockAir[bpos];
 		newBlockAirh[newBpos] = blockAirh[bpos];
 		newGravMass[newBpos] = gravMass[bpos];
 		newGravMask[newBpos] = gravMask[bpos];
-		newGravForceX[newBpos] = gravForceX[bpos];
-		newGravForceY[newBpos] = gravForceY[bpos];
+		{
+			auto transformed = transform * Vec2{ gravForceX[bpos], gravForceY[bpos] };
+			newGravForceX[newBpos] = transformed.X;
+			newGravForceY[newBpos] = transformed.Y;
+		}
 	}
 	blockMap = std::move(newBlockMap);
 	fanVelX = std::move(newFanVelX);
@@ -479,7 +484,7 @@ void GameSave::readOPS(const std::vector<char> &data)
 	unsigned partsCount = 0;
 	unsigned int savedVersion = inputData[4];
 	version = { savedVersion, 0 };
-	bool fakeNewerVersion = false; // used for development builds only
+	[[maybe_unused]] bool fakeNewerVersion = false; // used for development builds only
 
 	auto getIfType = [](const Bson &b, const char *key, Bson::Type type) -> const Bson * {
 		if (auto *node = b.Get(key))
@@ -759,8 +764,10 @@ void GameSave::readOPS(const std::vector<char> &data)
 	}
 	if (auto *authorsNode = getIfType(b, "authors", Bson::Type::objectValue); authorsNode && wantAuthors)
 	{
-		authors = *authorsNode;
-		TrimAuthorsIn(authors, 0);
+		// we need to clear authors because the save may be read multiple times in the stamp browser (loading and rendering twice)
+		// seems inefficient ...
+		authors.clear();
+		ConvertBsonToJson(*authorsNode, &authors);
 	}
 
 	auto paletteRemap = [this](auto maxVersion, ByteString from, ByteString to) {
@@ -820,7 +827,7 @@ void GameSave::readOPS(const std::vector<char> &data)
 			{
 				if(j+1 >= fanData.size())
 				{
-					fprintf(stderr, "Not enough fan data\n");
+					throw ParseException(ParseException::Corrupt, "Not enough fan data");
 				}
 				fanVelX[blockP + bpos] = (fanData[j++]-127.0f)/64.0f;
 				fanVelY[blockP + bpos] = (fanData[j++]-127.0f)/64.0f;
@@ -837,7 +844,7 @@ void GameSave::readOPS(const std::vector<char> &data)
 	{
 		unsigned int j = 0;
 		unsigned char i, i2;
-		if (blockS.X * blockS.Y > int(pressData.size()))
+		if (blockS.X * blockS.Y * 2 > int(pressData.size()))
 			throw ParseException(ParseException::Corrupt, "Not enough pressure data");
 		for (auto bpos : blockS.OriginRect().Range<LEFT_TO_RIGHT, TOP_TO_BOTTOM>())
 		{
@@ -853,7 +860,7 @@ void GameSave::readOPS(const std::vector<char> &data)
 	{
 		unsigned int j = 0;
 		unsigned char i, i2;
-		if (blockS.X * blockS.Y > int(vxData.size()))
+		if (blockS.X * blockS.Y * 2 > int(vxData.size()))
 			throw ParseException(ParseException::Corrupt, "Not enough vx data");
 		for (auto bpos : blockS.OriginRect().Range<LEFT_TO_RIGHT, TOP_TO_BOTTOM>())
 		{
@@ -868,7 +875,7 @@ void GameSave::readOPS(const std::vector<char> &data)
 	{
 		unsigned int j = 0;
 		unsigned char i, i2;
-		if (blockS.X * blockS.Y > int(vyData.size()))
+		if (blockS.X * blockS.Y * 2 > int(vyData.size()))
 			throw ParseException(ParseException::Corrupt, "Not enough vy data");
 		for (auto bpos : blockS.OriginRect().Range<LEFT_TO_RIGHT, TOP_TO_BOTTOM>())
 		{
@@ -882,7 +889,7 @@ void GameSave::readOPS(const std::vector<char> &data)
 	if (ambientData.data())
 	{
 		unsigned int i = 0, tempTemp;
-		if (blockS.X * blockS.Y > int(ambientData.size()))
+		if (blockS.X * blockS.Y * 2 > int(ambientData.size()))
 			throw ParseException(ParseException::Corrupt, "Not enough ambient heat data");
 		for (auto bpos : blockS.OriginRect().Range<LEFT_TO_RIGHT, TOP_TO_BOTTOM>())
 		{
@@ -909,7 +916,7 @@ void GameSave::readOPS(const std::vector<char> &data)
 
 	if (gravityData.data())
 	{
-		if (blockS.X * blockS.Y * 4 > int(gravityData.size()))
+		if (blockS.X * blockS.Y * 4 * int(sizeof(float)) > int(gravityData.size()))
 		{
 			throw ParseException(ParseException::Corrupt, "Not enough gravity data");
 		}
@@ -1224,25 +1231,30 @@ void GameSave::readOPS(const std::vector<char> &data)
 					break;
 				case PT_PIPE:
 				case PT_PPIP:
-					if (savedVersion < 93 && !fakeNewerVersion)
+					if (savedVersion < 93)
 					{
 						if (particles[newIndex].ctype == 1)
 							particles[newIndex].tmp |= 0x00020000; //PFLAG_INITIALIZING
 						particles[newIndex].tmp |= (particles[newIndex].ctype-1)<<18;
 						particles[newIndex].ctype = particles[newIndex].tmp&0xFF;
 					}
+					if (savedVersion < 100)
+					{
+						// tmp flags now exist in the spot previously used by PIPE before ver. 93, clear them
+						particles[newIndex].tmp &= ~0xFF;
+					}
 					break;
 				case PT_TSNS:
 				case PT_HSWC:
 				case PT_PSNS:
 				case PT_PUMP:
-					if (savedVersion < 93 && !fakeNewerVersion)
+					if (savedVersion < 93)
 					{
 						particles[newIndex].tmp = 0;
 					}
 					break;
 				case PT_LIFE:
-					if (savedVersion < 96 && !fakeNewerVersion)
+					if (savedVersion < 96)
 					{
 						if (particles[newIndex].ctype >= 0 && particles[newIndex].ctype < NGOL)
 						{
@@ -1252,6 +1264,17 @@ void GameSave::readOPS(const std::vector<char> &data)
 							particles[newIndex].tmp = builtinGol[particles[newIndex].ctype].colour2.Pack();
 						}
 					}
+					break;
+				case PT_STKM:
+				case PT_STKM2:
+				case PT_FIGH:
+				case PT_SPAWN:
+				case PT_SPAWN2:
+					if (savedVersion < 101)
+					{
+						particles[newIndex].flags |= FLAG_OLDSTKM;
+					}
+					break;
 				}
 				if (PressureInTmp3(particles[newIndex].type))
 				{
@@ -1560,7 +1583,7 @@ void GameSave::readPSv(const std::vector<char> &dataVec)
 		if (i)
 		{
 			if (ver>=44) {
-				if (p >= dataLength) {
+				if (p + 2 > dataLength) {
 					throw ParseException(ParseException::Corrupt, "Not enough data at line " MTOS(__LINE__) " in " MTOS(__FILE__));
 				}
 				if (i <= NPART) {
@@ -1586,7 +1609,7 @@ void GameSave::readPSv(const std::vector<char> &dataVec)
 			auto i = particleIDMap[pos];
 			if (i)
 			{
-				if (p >= dataLength) {
+				if (p + 2 > dataLength) {
 					throw ParseException(ParseException::Corrupt, "Not enough data at line " MTOS(__LINE__) " in " MTOS(__FILE__));
 				}
 				if (i <= NPART) {
@@ -1715,6 +1738,10 @@ void GameSave::readPSv(const std::vector<char> &dataVec)
 					if (ver>=42) {
 						if (new_format) {
 							ttv = (data[p++])<<8;
+							if (p >= dataLength)
+							{
+								throw ParseException(ParseException::Corrupt, "Not enough data at line " MTOS(__LINE__) " in " MTOS(__FILE__));
+							}
 							ttv |= (data[p++]);
 							if (particles[i-1].type==PT_PUMP) {
 								particles[i-1].temp = ttv + 0.15;//fix PUMP saved at 0, so that it loads at 0.
@@ -1732,6 +1759,10 @@ void GameSave::readPSv(const std::vector<char> &dataVec)
 				{
 					p++;
 					if (new_format) {
+						if (p >= dataLength)
+						{
+							throw ParseException(ParseException::Corrupt, "Not enough data at line " MTOS(__LINE__) " in " MTOS(__FILE__));
+						}
 						p++;
 					}
 				}
@@ -1890,10 +1921,19 @@ void GameSave::readPSv(const std::vector<char> &dataVec)
 						particles[i-1].tmp |= 0x00020000; //PFLAG_INITIALIZING
 					particles[i-1].tmp |= (particles[i-1].ctype-1)<<18;
 					particles[i-1].ctype = particles[i-1].tmp&0xFF;
+					particles[i-1].tmp &= ~0xFF;
 				}
 				else if (particles[i-1].type == PT_HSWC || particles[i-1].type == PT_PUMP)
 				{
 					particles[i-1].tmp = 0;
+				}
+			}
+			if (ver < 101)
+			{
+				auto pt = particles[i-1].type;
+				if (pt == PT_STKM || pt == PT_STKM2 || pt == PT_FIGH || pt == PT_SPAWN || pt == PT_SPAWN2)
+				{
+					particles[i-1].flags |= FLAG_OLDSTKM;
 				}
 			}
 		}
@@ -2430,6 +2470,10 @@ std::pair<bool, std::vector<char>> GameSave::serialiseOPS() const
 			{
 				RESTRICTVERSION(100, 0);
 			}
+			if (part.type == PT_STKM || part.type == PT_STKM2 || part.type == PT_FIGH || part.type == PT_SPAWN || part.type == PT_SPAWN2)
+			{
+				RESTRICTVERSION(101, 0); // Added FLAG_OLDSTKM for legacy STKM
+			}
 
 			//Get the pmap entry for the next particle in the same position
 			i = partsPosLink[i];
@@ -2676,10 +2720,10 @@ std::pair<bool, std::vector<char>> GameSave::serialiseOPS() const
 			}
 		}
 	}
-	if (authors.GetSize())
+	if (authors.size())
 	{
-		auto &authorsNode = (b["authors"] = authors);
-		TrimAuthorsOut(authorsNode, 0);
+		auto &authorsNode = (b["authors"] = Bson::Type::objectValue);
+		ConvertJsonToBson(authorsNode, authors);
 	}
 
 	std::vector<char> finalData;
@@ -2730,64 +2774,64 @@ std::pair<bool, std::vector<char>> GameSave::serialiseOPS() const
 	return { fakeFromNewerVersion, outputData };
 }
 
-static void TrimAuthorsIn(Bson &b, int depth)
+static void ConvertBsonToJson(const Bson &b, Json::Value *j, int depth)
 {
-	for (auto &[ key, child ] : b.As<Bson::Object>())
+	for (auto &[ key, value ] : b.As<Bson::Object>())
 	{
-		if (child.Is<Bson::Array>())
+		if (value.GetType() == Bson::Type::stringValue)
+			(*j)[key] = value.As<Bson::String>();
+		else if (value.GetType() == Bson::Type::boolValue)
+			(*j)[key] = value.As<Bson::Bool>();
+		else if (value.GetType() == Bson::Type::int32Value)
+			(*j)[key] = value.As<Bson::Int32>();
+		else if (value.GetType() == Bson::Type::int64Value)
+			(*j)[key] = (Json::Value::UInt64)value.As<Bson::Int64>();
+		else if (value.GetType() == Bson::Type::arrayValue && depth < 5)
 		{
-			Bson newChild(Bson::Type::arrayValue);
-			if (depth < 5)
+			int length = 0, length2 = 0;
+			for (auto &item : value.As<Bson::Array>())
 			{
-				int length = 0, length2 = 0;
-				for (auto &link : child.As<Bson::Array>())
+				if (item.GetType() == Bson::Type::objectValue) // this used to check whether the """key""" (funny because this is an array) was "part"
 				{
-					if (link.Is<Bson::Object>())
-					{
-						auto &newLink = newChild.Append(link);
-						TrimAuthorsIn(newLink, depth + 1);
-						length++;
-					}
-					else if (link.Is<int32_t>())
-					{
-						newChild.Append(link.As<int32_t>());
-					}
-					length2++;
-					if (length > (40 / ((depth + 1) * (depth + 1))) || length2 > 50)
-					{
-						break;
-					}
+					Json::Value tempPart;
+					ConvertBsonToJson(item, &tempPart, depth + 1);
+					(*j)["links"].append(tempPart);
+					length++;
 				}
+				else if (item.GetType() == Bson::Type::int32Value) // this used to check whether the """key""" (funny because this is an array) was "saveID"
+				{
+					(*j)["links"].append(item.As<Bson::Int32>());
+				}
+				length2++;
+				if (length > (int)(40 / ((depth+1) * (depth+1))) || length2 > 50)
+					break;
 			}
-			child = std::move(newChild);
 		}
 	}
 }
 
-static std::set<int> GetNestedSaveIDs(const Bson &j)
+std::set<int> GetNestedSaveIDs(Json::Value j)
 {
-	std::set<int> saveIDs;
-	for (auto &[ key, member ] : j.As<Bson::Object>())
+	Json::Value::Members members = j.getMemberNames();
+	std::set<int> saveIDs = std::set<int>();
+	for (Json::Value::Members::iterator iter = members.begin(), end = members.end(); iter != end; ++iter)
 	{
-		if (member.Is<int32_t>())
+		ByteString member = *iter;
+		if (member == "id" && j[member].isInt())
+			saveIDs.insert(j[member].asInt());
+		else if (j[member].isArray())
 		{
-			saveIDs.insert(member.As<int32_t>());
-		}
-		else if (member.Is<Bson::Array>())
-		{
-			for (auto &link : member.As<Bson::Array>())
+			for (Json::Value::ArrayIndex i = 0; i < j[member].size(); i++)
 			{
 				// only supports objects and ints here because that is all we need
-				if (link.Is<int32_t>())
+				if (j[member][i].isInt())
 				{
-					saveIDs.insert(link.As<int32_t>());
+					saveIDs.insert(j[member][i].asInt());
 					continue;
 				}
-				if (!link.Is<Bson::Object>())
-				{
+				if (!j[member][i].isObject())
 					continue;
-				}
-				auto nestedSaveIDs = GetNestedSaveIDs(link);
+				std::set<int> nestedSaveIDs = GetNestedSaveIDs(j[member][i]);
 				saveIDs.insert(nestedSaveIDs.begin(), nestedSaveIDs.end());
 			}
 		}
@@ -2796,44 +2840,51 @@ static std::set<int> GetNestedSaveIDs(const Bson &j)
 }
 
 // converts a json object to bson
-static void TrimAuthorsOut(Bson &b, int depth)
+static void ConvertJsonToBson(Bson &b, Json::Value j, int depth)
 {
-	for (auto &[ key, member ] : b.As<Bson::Object>())
+	Json::Value::Members members = j.getMemberNames();
+	for (Json::Value::Members::iterator iter = members.begin(), end = members.end(); iter != end; ++iter)
 	{
-		if (member.Is<Bson::Array>())
+		ByteString member = *iter;
+		if (j[member].isString())
+			b[member.c_str()] = j[member].asCString();
+		else if (j[member].isBool())
+			b[member.c_str()] = j[member].asBool();
+		else if (j[member].type() == Json::intValue)
+			b[member.c_str()] = j[member].asInt();
+		else if (j[member].type() == Json::uintValue)
+			b[member.c_str()] = j[member].asInt64();
+		else if (j[member].isArray())
 		{
-			Bson newChild(Bson::Type::arrayValue);
-			std::set<int> saveIDs;
+			auto &array = (b[member] = Bson::Type::arrayValue);
+			std::set<int> saveIDs = std::set<int>();
 			int length = 0;
-			for (auto &link : member.As<Bson::Array>())
+			for (Json::Value::ArrayIndex i = 0; i < j[member].size(); i++)
 			{
 				// only supports objects and ints here because that is all we need
-				if (link.Is<int32_t>())
+				if (j[member][i].isInt())
 				{
-					saveIDs.insert(link.As<int32_t>());
+					saveIDs.insert(j[member][i].asInt());
 					continue;
 				}
-				if (!link.Is<Bson::Object>())
-				{
+				if (!j[member][i].isObject())
 					continue;
-				}
-				if (depth > 4 || length > 40 / ((depth + 1) * (depth + 1)))
+				if (depth > 4 || length > (int)(40 / ((depth+1) * (depth+1))))
 				{
-					std::set<int> nestedSaveIDs = GetNestedSaveIDs(link);
+					std::set<int> nestedSaveIDs = GetNestedSaveIDs(j[member][i]);
 					saveIDs.insert(nestedSaveIDs.begin(), nestedSaveIDs.end());
 				}
 				else
 				{
-					auto &newLink = newChild.Append(link);
-					TrimAuthorsOut(newLink, depth + 1);
+					auto &part = array.Append(Bson::Type::objectValue);
+					ConvertJsonToBson(part, j[member][i], depth+1);
 				}
 				length++;
 			}
-			for (auto id : saveIDs)
+			for (std::set<int>::iterator iter = saveIDs.begin(), end = saveIDs.end(); iter != end; ++iter)
 			{
-				newChild.Append(id);
+				array.Append(*iter);
 			}
-			member = std::move(newChild);
 		}
 	}
 }

@@ -93,8 +93,7 @@ ServerSaveActivity::ServerSaveActivity(std::unique_ptr<SaveInfo> newSave, OnUplo
 	AddComponent(descriptionField);
 
 	publishedCheckbox = new ui::Checkbox(ui::Point(8, 45), ui::Point((Size.X/2)-80, 16), Localization::Ref().Tr("serversave.publish"), "");
-	auto user = Client::Ref().GetAuthUser();
-	if (!(user && user->Username == save->GetUserName()))
+	if (!save->IsOwn())
 	{
 		//Save is not owned by the user, disable by default
 		publishedCheckbox->SetChecked(false);
@@ -199,8 +198,7 @@ void ServerSaveActivity::Save()
 		new ErrorMessage(Localization::Ref().Tr("serversave.error"), Localization::Ref().Tr("serversave.specify_name"));
 		return;
 	}
-	auto user = Client::Ref().GetAuthUser();
-	if (!(user && user->Username == save->GetUserName()) && publishedCheckbox->GetChecked())
+	if (!save->IsOwn() && publishedCheckbox->GetChecked())
 	{
 		new ConfirmPrompt(Localization::Ref().Tr("serversave.confirm_publish_title"), Localization::Ref().Tr("serversave.confirm_publish_body_prefix") + save->GetUserName().FromUtf8() + Localization::Ref().Tr("serversave.confirm_publish_body_suffix"), { [this] {
 			saveUpload();
@@ -214,7 +212,7 @@ void ServerSaveActivity::Save()
 
 void ServerSaveActivity::AddAuthorInfo()
 {
-	Bson serverSaveInfo;
+	Json::Value serverSaveInfo;
 	serverSaveInfo["type"] = "save";
 	serverSaveInfo["id"] = save->GetID();
 	auto user = Client::Ref().GetAuthUser();
@@ -222,8 +220,8 @@ void ServerSaveActivity::AddAuthorInfo()
 	serverSaveInfo["title"] = save->GetName().ToUtf8();
 	serverSaveInfo["description"] = save->GetDescription().ToUtf8();
 	serverSaveInfo["published"] = (int)save->GetPublished();
-	serverSaveInfo["date"] = int64_t(time(nullptr));
-	Client::Ref().SaveAuthorInfo(serverSaveInfo);
+	serverSaveInfo["date"] = (Json::Value::UInt64)time(nullptr);
+	Client::Ref().SaveAuthorInfo(&serverSaveInfo);
 	{
 		auto gameSave = save->TakeGameSave();
 		gameSave->authors = serverSaveInfo;

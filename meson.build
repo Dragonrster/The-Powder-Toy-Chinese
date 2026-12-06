@@ -3,7 +3,7 @@ project('the-powder-toy', 'cpp', version:
 #	                    # A.B.C is the version number shown by meson and by your local builds. note that this version
 #	                    # number is overridden by the tag you push to github, so ghactions builds will show that version
 #	                    # number instead. you can also replace 'the-powder-toy' with your mod's simplified name.
-	'100.0.398', meson_version: '>=0.64.0')
+	'100.1.402', meson_version: '>=0.64.0')
 
 if get_option('prepare')
 	# we're being run by prepare.py in a ghactions workflow only to determine the values of options; exit early
@@ -90,7 +90,7 @@ endif
 tpt_libs_variant = '@0@-@1@-@2@-@3@'.format(host_arch_tlv, host_platform, host_libc, tpt_libs_static)
 tpt_libs_vtag = get_option('tpt_libs_vtag')
 if tpt_libs_vtag == ''
-	tpt_libs_vtag = 'v20251019131007'
+	tpt_libs_vtag = 'v20260821222421'
 endif
 if tpt_libs_static != 'none'
 	if tpt_libs_variant not in [
@@ -184,12 +184,19 @@ endif
 if lua_variant == 'none'
 	lua_dep = []
 elif lua_variant == 'lua5.1' or lua_variant == 'lua5.2'
-	lua_dep = dependency(lua_variant + '-c++', static: is_static, required: false)
-	if not lua_dep.found()
-		if not get_option('workaround_noncpp_lua')
-			error('your system @0@ is not compatible with C++, configure with -Dworkaround_noncpp_lua=true to disable this error'.format(lua_variant))
-		endif
+	workaround_noncpp_lua = get_option('workaround_noncpp_lua')
+	if workaround_noncpp_lua
 		lua_dep = dependency(lua_variant, static: is_static)
+	else
+		lua_dep = dependency(lua_variant + '-c++', static: is_static, required: false)
+		if not lua_dep.found()
+			# grabbing this dependency before displaying the error message ensures that if no lua development package is installed at all,
+			# no confusing error message will be shown that suggests that some package is installed, it's just not compatible with C++
+			lua_dep = dependency(lua_variant, static: is_static)
+			if not workaround_noncpp_lua
+				error('your system @0@ is not compatible with C++, configure with -Dworkaround_noncpp_lua=true to disable this error'.format(lua_variant))
+			endif
+		endif
 	endif
 elif lua_variant == 'luajit'
 	lua_dep = dependency('luajit', static: is_static)
@@ -242,7 +249,6 @@ if host_platform == 'emscripten'
 		'-s', 'USE_SDL=2',
 		'-s', 'USE_BZIP2=1',
 		'-s', 'USE_LIBPNG',
-		'-s', 'USE_PTHREADS',
 		'-s', 'DISABLE_EXCEPTION_CATCHING=0',
 		'-gsource-map',
 	]
@@ -433,6 +439,8 @@ elif host_platform == 'linux'
 	ident_platform = is_64bit ? 'LIN64' : 'LIN32'
 elif host_platform == 'darwin'
 	ident_platform = host_arch == 'aarch64' ? 'MACOSARM' : 'MACOSX'
+elif host_platform == 'emscripten'
+	ident_platform = 'EMSCRIPTEN'
 else
 	ident_platform = 'UNKNOWN'
 endif
@@ -451,12 +459,17 @@ subdir('resources')
 foreach embedded_file : embedded_files
 	name = embedded_file[0]
 	file = embedded_file[1]
+	if embedded_file.length() == 2
+		compression = 'none'
+	else
+		compression = embedded_file[2]
+	endif
 	data_files += [ custom_target(
 		'embedded-file-@0@'.format(name),
 		input: file,
 		output: [ '@0@.cpp'.format(name), '@0@.h'.format(name) ],
 		depfile: '@0@.dep'.format(name),
-		command: [ python3_prog, files('resources/to-array.py'), '@OUTPUT0@', '@OUTPUT1@', '@DEPFILE@', '@INPUT@', name ]
+		command: [ python3_prog, files('resources/to-array.py'), '@OUTPUT0@', '@OUTPUT1@', '@DEPFILE@', '@INPUT@', name, compression ]
 	) ]
 endforeach
 
@@ -493,12 +506,16 @@ foreach sta_info : [
 		host_platform == 'android' ? sdl2_dep : [],
 		png_dep,
 		bzip2_dep,
+		threads_dep,
 	] ],
 	[ 'gui', gui_files, [
 		sdl2_dep,
+		threads_dep,
+		json_dep,
 	] ],
 	[ 'simulation', simulation_files, [
 		json_dep,
+		threads_dep,
 	] ],
 ]
 	sta_name = sta_info[0]

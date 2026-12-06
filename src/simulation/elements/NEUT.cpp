@@ -38,7 +38,7 @@ void Element::Element_NEUT()
 	HeatConduct = 60;
 	Description = Localization::Ref().Tr("sim.elem.DEFAULT_PT_NEUT");
 
-	Properties = TYPE_ENERGY|PROP_LIFE_DEC|PROP_LIFE_KILL_DEC;
+	Properties = TYPE_ENERGY | PROP_DEADLY | PROP_LIFE_DEC | PROP_LIFE_KILL_DEC;
 
 	LowPressure = IPL;
 	LowPressureTransition = NT;

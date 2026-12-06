@@ -950,26 +950,24 @@ static int resetPressure(lua_State *L)
 	auto *lsi = GetLSI();
 	lsi->AssertToolEvent();
 	int aCount = lua_gettop(L), width = XCELLS, height = YCELLS;
-	int x1 = abs(luaL_optint(L, 1, 0));
-	int y1 = abs(luaL_optint(L, 2, 0));
+	int x1 = luaL_optint(L, 1, 0);
+	int y1 = luaL_optint(L, 2, 0);
 	if (aCount > 2)
 	{
-		width = abs(luaL_optint(L, 3, XCELLS));
-		height = abs(luaL_optint(L, 4, YCELLS));
+		width = luaL_optint(L, 3, XCELLS);
+		height = luaL_optint(L, 4, YCELLS);
 	}
 	else if (aCount)
 	{
 		width = 1;
 		height = 1;
 	}
-	if(x1 > XCELLS-1)
-		x1 = XCELLS-1;
-	if(y1 > YCELLS-1)
-		y1 = YCELLS-1;
-	if(x1+width > XCELLS-1)
-		width = XCELLS-x1;
-	if(y1+height > YCELLS-1)
-		height = YCELLS-y1;
+
+	x1 = std::clamp(x1, 0, XCELLS - 1);
+	y1 = std::clamp(y1, 0, YCELLS - 1);
+	width = std::clamp(width, 0, XCELLS - x1);
+	height = std::clamp(height, 0, YCELLS - y1);
+
 	for (int nx = x1; nx<x1+width; nx++)
 		for (int ny = y1; ny<y1+height; ny++)
 		{
@@ -1042,7 +1040,7 @@ static int loadStamp(lua_State *L)
 		lsi->sim->Load(gameSave.get(), includePressure, { quoX, quoY });
 		lua_pushinteger(L, 1);
 
-		if (gameSave->authors.GetSize())
+		if (gameSave->authors.size())
 		{
 			gameSave->authors["type"] = "luastamp";
 			client.MergeStampAuthorInfo(gameSave->authors);
@@ -1465,14 +1463,14 @@ static int neighboursClosure(lua_State *L)
 	int t = lua_tointeger(L, lua_upvalueindex(5));
 	int x = lua_tointeger(L, lua_upvalueindex(6));
 	int y = lua_tointeger(L, lua_upvalueindex(7));
-	while (y <= cy + ry)
+	while (y <= cy + ry && y < YRES)
 	{
 		int px = x;
 		int py = y;
 		x += 1;
-		if (x > cx + rx)
+		if (x > cx + rx || x >= XRES)
 		{
-			x = cx - rx;
+			x = std::max(cx - rx, 0);
 			y += 1;
 		}
 		int r = lsi->sim->pmap[py][px];
@@ -1514,17 +1512,21 @@ static int neighbors(lua_State *L)
 	int rx = luaL_optint(L, 3, 2);
 	int ry = luaL_optint(L, 4, 2);
 	int t = luaL_optint(L, 5, PT_NONE);
-	if (rx < 0 || ry < 0)
+	if (cx < 0 || cy < 0 || cx >= XRES || cy >= YRES)
 	{
-		luaL_error(L, "Invalid radius");
+		return luaL_error(L, "Invalid position");
+	}
+	if (rx < 0 || ry < 0 || rx >= XRES || ry >= YRES)
+	{
+		return luaL_error(L, "Invalid radius");
 	}
 	lua_pushnumber(L, cx);
 	lua_pushnumber(L, cy);
 	lua_pushnumber(L, rx);
 	lua_pushnumber(L, ry);
 	lua_pushnumber(L, t);
-	lua_pushnumber(L, cx - rx);
-	lua_pushnumber(L, cy - ry);
+	lua_pushnumber(L, std::max(cx - rx, 0));
+	lua_pushnumber(L, std::max(cy - ry, 0));
 	lua_pushcclosure(L, neighboursClosure, 7);
 	return 1;
 }
@@ -1955,22 +1957,18 @@ static int resetVelocity(lua_State *L)
 {
 	auto *lsi = GetLSI();
 	lsi->AssertInterfaceEvent();
-	int nx, ny;
-	int x1, y1, width, height;
-	x1 = abs(luaL_optint(L, 1, 0));
-	y1 = abs(luaL_optint(L, 2, 0));
-	width = abs(luaL_optint(L, 3, XCELLS));
-	height = abs(luaL_optint(L, 4, YCELLS));
-	if(x1 > XCELLS-1)
-		x1 = XCELLS-1;
-	if(y1 > YCELLS-1)
-		y1 = YCELLS-1;
-	if(x1+width > XCELLS-1)
-		width = XCELLS-x1;
-	if(y1+height > YCELLS-1)
-		height = YCELLS-y1;
-	for (nx = x1; nx<x1+width; nx++)
-		for (ny = y1; ny<y1+height; ny++)
+	int x1 = luaL_optint(L, 1, 0);
+	int y1 = luaL_optint(L, 2, 0);
+	int width = luaL_optint(L, 3, XCELLS);
+	int height = luaL_optint(L, 4, YCELLS);
+
+	x1 = std::clamp(x1, 0, XCELLS - 1);
+	y1 = std::clamp(y1, 0, YCELLS - 1);
+	width = std::clamp(width, 0, XCELLS - 1 - x1);
+	height = std::clamp(height, 0, YCELLS - 1 - y1);
+
+	for (int nx = x1; nx < x1 + width; nx++)
+		for (int ny = y1; ny < y1 + height; ny++)
 		{
 			lsi->sim->vx[ny][nx] = 0;
 			lsi->sim->vy[ny][nx] = 0;
@@ -2170,6 +2168,7 @@ void LuaSimulation::Open(lua_State *L)
 	LCONST(FLAG_SKIPMOVE);
 	LCONST(FLAG_MOVABLE);
 	LCONST(FLAG_PHOTDECO);
+	LCONST(FLAG_OLDSTKM);
 
 	LCONST(PMAPBITS);
 	LCONST(PMAPMASK);

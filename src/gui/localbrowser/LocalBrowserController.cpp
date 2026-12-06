@@ -89,7 +89,10 @@ void LocalBrowserController::RenameSelected()
 			return;
 		}
 
-		Client::Ref().RenameStamp(save, newName.ToUtf8());
+		if (auto error = Client::Ref().RenameStamp(save, newName.ToUtf8()))
+		{
+			new ErrorMessage(Localization::Ref().Tr("localbrowser.error_renaming_title"), error->FromUtf8());
+		}
 
 		RefreshSavesList();
 	} });

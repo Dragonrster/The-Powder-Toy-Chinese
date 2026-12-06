@@ -418,7 +418,7 @@ void GameView::NotifyMenuListChanged(GameModel * sender)
 			tempString += menuList[i]->GetIcon();
 			String description = menuList[i]->GetDescription();
 			if (i == SC_FAVORITES && !Favorite::Ref().AnyFavorites())
-				description += " (Use ctrl+shift+click to toggle the favorite status of an element)";
+				description += Localization::Ref().Tr("gameview.favorite_hint");
 			auto *tempButton = new MenuButton(ui::Point(WINDOWW-16, currentY), ui::Point(15, 15), tempString, description);
 			tempButton->Appearance.Margin = ui::Border(0, 2, 3, 2);
 			tempButton->menuID = i;
@@ -1660,6 +1660,14 @@ void GameView::OnKeyPress(int key, int scan, bool repeat, bool shift, bool ctrl,
 	{
 		c->LoadRenderPreset(11);
 	}
+	else if (shift && key == '0')
+	{
+		c->LoadRenderPreset(12);
+	}
+	else if (shift && key == '7')
+	{
+		c->LoadRenderPreset(13);
+	}
 	else if (key >= '0' && key <= '9')
 	{
 		c->LoadRenderPreset(key-'0');
@@ -2444,9 +2452,7 @@ void GameView::OnDraw()
 				{
 					if (sample.particle.type == PT_CONV)
 					{
-						String elemName = c->ElementResolve(
-							TYP(sample.particle.tmp),
-							ID(sample.particle.tmp));
+						String elemName = c->ElementResolve(sample.particle.tmp, 0);
 						if (elemName == "")
 							sampleInfo << Localization::Ref().Tr("gameview.sample.tmp") << sample.particle.tmp;
 						else
@@ -2541,7 +2547,7 @@ void GameView::OnDraw()
 			if (gravtot)
 				sampleInfo << Localization::Ref().Tr("gameview.debug.gx") << sample.GravityVelocityX << Localization::Ref().Tr("gameview.debug.gy") << sample.GravityVelocityY;
 
-			if (c->GetAHeatEnable())
+			if (c->GetAHeatEnable() && sample.isMouseInSim)
 			{
 				sampleInfo << Localization::Ref().Tr("gameview.debug.aheat");
 				format::RenderTemperature(sampleInfo, sample.AirTemperature, c->GetTemperatureScale());
@@ -2604,10 +2610,6 @@ void GameView::OnDraw()
 			if (std::holds_alternative<DrawLimitDisplay>(drawLimit))
 			{
 				fpsInfo << Localization::Ref().Tr("gameview.fps.display");
-			}
-			else if (std::holds_alternative<DrawLimitNone>(drawLimit))
-			{
-				fpsInfo << Localization::Ref().Tr("gameview.fps.none");
 			}
 			else
 			{

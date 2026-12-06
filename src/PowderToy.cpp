@@ -318,6 +318,42 @@ int Main(int argc, char *argv[])
 		}
 	}
 
+	struct OpenNone
+	{
+	};
+	using OpenError = String;
+	using OpenSaveFile = std::vector<char>;
+	using OpenResult = std::variant<
+		OpenNone,
+		OpenSaveFile,
+		OpenError
+	>;
+	OpenResult openResult;
+	auto openArg = arguments["open"];
+	if (openArg.has_value())
+	{
+		if constexpr (DEBUG)
+		{
+			std::cout << "Loading " << openArg.value() << std::endl;
+		}
+		if (Platform::FileExists(openArg.value()))
+		{
+			std::vector<char> gameSaveData;
+			if (!Platform::ReadFile(gameSaveData, openArg.value()))
+			{
+				openResult = String("Could not read file");
+			}
+			else
+			{
+				openResult = std::move(gameSaveData);
+			}
+		}
+		else
+		{
+			openResult = String("Could not open file");
+		}
+	}
+
 	auto ddirArg = arguments["ddir"];
 	if (ddirArg.has_value())
 	{
@@ -459,6 +495,19 @@ int Main(int argc, char *argv[])
 	engine.TouchUI = prefs.Get("TouchUI", DEFAULT_TOUCH_UI);
 	engine.windowFrameOps = windowFrameOps;
 
+	if (auto drawLimit = GlobalPrefs::Ref().Get<int>("DrawLimit"); drawLimit && *drawLimit == -1)
+	{
+		engine.SetDrawingFrequencyLimit(DrawLimitDisplay{});
+	}
+	else if (drawLimit && *drawLimit >= DrawLimitExplicit::minSane && *drawLimit < DrawLimitExplicit::maxSane)
+	{
+		engine.SetDrawingFrequencyLimit(DrawLimitExplicit{ *drawLimit });
+	}
+	else
+	{
+		engine.SetDrawingFrequencyLimit(DefaultDrawLimit);
+	}
+
 	SDLOpen();
 
 	if (Client::Ref().IsFirstRun() && FORCE_WINDOW_FRAME_OPS == forceWindowFrameOpsNone)
@@ -494,40 +543,23 @@ int Main(int argc, char *argv[])
 	engine.ShowWindow(gameController->GetView());
 	gameController->InitCommandInterface();
 
-	auto openArg = arguments["open"];
-	if (openArg.has_value())
+	if (auto *openSaveFile = std::get_if<OpenSaveFile>(&openResult))
 	{
-		if constexpr (DEBUG)
+		try
 		{
-			std::cout << "Loading " << openArg.value() << std::endl;
+			auto newFile = std::make_unique<SaveFile>(openArg.value());
+			auto newSave = std::make_unique<GameSave>(std::move(*openSaveFile));
+			newFile->SetGameSave(std::move(newSave));
+			gameController->LoadSaveFile(std::move(newFile));
 		}
-		if (Platform::FileExists(openArg.value()))
+		catch (std::exception & e)
 		{
-			try
-			{
-				std::vector<char> gameSaveData;
-				if (!Platform::ReadFile(gameSaveData, openArg.value()))
-				{
-					new ErrorMessage(Localization::Ref().Tr("common.error"), Localization::Ref().Tr("main.error_could_not_read_file"));
-				}
-				else
-				{
-					auto newFile = std::make_unique<SaveFile>(openArg.value());
-					auto newSave = std::make_unique<GameSave>(std::move(gameSaveData));
-					newFile->SetGameSave(std::move(newSave));
-					gameController->LoadSaveFile(std::move(newFile));
-				}
-
-			}
-			catch (std::exception & e)
-			{
-				new ErrorMessage(Localization::Ref().Tr("common.error"), Localization::Ref().Tr("main.error_could_not_open_save_prefix") + ByteString(e.what()).FromUtf8()) ;
-			}
+			openResult = String(Localization::Ref().Tr("main.error_could_not_open_save_prefix") + ByteString(e.what()).FromUtf8());
 		}
-		else
-		{
-			new ErrorMessage(Localization::Ref().Tr("common.error"), Localization::Ref().Tr("main.error_could_not_open_file"));
-		}
+	}
+	if (auto *openError = std::get_if<OpenError>(&openResult))
+	{
+		new ErrorMessage(Localization::Ref().Tr("common.error"), *openError);
 	}
 
 	auto ptsaveArg = arguments["ptsave"];
@@ -545,14 +577,14 @@ int Main(int argc, char *argv[])
 			if (ByteString::Split split = ptsaveArg.value().SplitBy(':'))
 			{
 				if (split.Before() != "ptsave")
-					throw std::runtime_error("Not a ptsave link");
+					throw std::runtime_error(Localization::Ref().Tr("main.error_not_a_ptsave_link").ToUtf8());
 				saveIdPart = split.After().SplitBy('#').Before();
 			}
 			else
-				throw std::runtime_error("Invalid save link");
+				throw std::runtime_error(Localization::Ref().Tr("main.error_invalid_save_link").ToUtf8());
 
 			if (!saveIdPart.size())
-				throw std::runtime_error("No Save ID");
+				throw std::runtime_error(Localization::Ref().Tr("main.error_no_save_id").ToUtf8());
 			if constexpr (DEBUG)
 			{
 				std::cout << "Got Ptsave: id: " << saveIdPart << std::endl;

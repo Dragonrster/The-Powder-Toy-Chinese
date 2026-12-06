@@ -37,7 +37,7 @@ void Element::Element_FIRE()
 	HeatConduct = 88;
 	Description = Localization::Ref().Tr("sim.elem.DEFAULT_PT_FIRE");
 
-	Properties = TYPE_GAS|PROP_LIFE_DEC;
+	Properties = TYPE_GAS|PROP_LIFE_DEC|PROP_LIFE_KILL;
 	CarriesTypeIn = 1U << FIELD_CTYPE;
 
 	LowPressure = IPL;
@@ -77,11 +77,6 @@ int Element_FIRE_update(UPDATE_FUNC_ARGS)
 				parts[i].life = 0;
 				parts[i].ctype = PT_FIRE;
 			}
-			else
-			{
-				sim->kill_part(i);
-				return 1;
-			}
 		}
 		break;
 	case PT_FIRE:
@@ -99,11 +94,6 @@ int Element_FIRE_update(UPDATE_FUNC_ARGS)
 				//@ FIRE -> SMKE
 				sim->part_change_type(i,x,y,PT_SMKE);
 				parts[i].life = sim->rng.between(250, 269);
-			}
-			else
-			{
-				sim->kill_part(i);
-				return 1;
 			}
 		}
 		break;
@@ -146,11 +136,11 @@ int Element_FIRE_update(UPDATE_FUNC_ARGS)
 				}
 				else if (parts[i].temp >= 5000 && sim->rng.chance(1, 5))
 				{
-					//@ LAVA(ROCK) -> LAVA(URAN/PLUT/TUNG)
+					//@ LAVA(ROCK) -> LAVA(URAN/STNE/TUNG)
 					if (sim->rng.chance(1, 5))
 						parts[i].ctype = PT_URAN;
 					else if (sim->rng.chance(1, 5))
-						parts[i].ctype = PT_PLUT;
+						parts[i].ctype = PT_NONE;
 					else
 						parts[i].ctype = PT_TUNG;
 				}
@@ -372,9 +362,9 @@ static int updateLegacy(UPDATE_FUNC_ARGS)
 					}
 					else
 					{
+						sim->part_change_type(i, x, y, parts[i].ctype ? parts[i].ctype : PT_STNE);
 						parts[i].life = 0;
-						parts[i].ctype = PT_NONE;//rt;
-						sim->part_change_type(i,x,y,(parts[i].ctype)?parts[i].ctype:PT_STNE);
+						parts[i].ctype = PT_NONE;
 						return 1;
 					}
 				}
@@ -402,9 +392,9 @@ static int updateLegacy(UPDATE_FUNC_ARGS)
 					}
 					if (t==PT_LAVA)
 					{
+						sim->part_change_type(i, x, y, parts[i].ctype ? parts[i].ctype : PT_STNE);
 						parts[i].life = 0;
 						parts[i].ctype = PT_NONE;
-						sim->part_change_type(i,x,y,(parts[i].ctype)?parts[i].ctype:PT_STNE);
 					}
 				}
 			}

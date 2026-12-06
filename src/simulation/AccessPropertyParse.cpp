@@ -7,7 +7,7 @@
 #include "gui/game/GameController.h"
 #include <iostream>
 
-AccessProperty AccessProperty::Parse(int prop, String value)
+AccessProperty AccessProperty::Parse(int prop, String value, TempScale temperatureScale)
 {
 	AccessProperty changeProperty;
 	auto &sd = SimulationData::CRef();
@@ -41,7 +41,18 @@ AccessProperty AccessProperty::Parse(int prop, String value)
 				//0b1001100110
 				ByteString substr = value.Substr(2).ToUtf8();
 				size_t converted;
-				v = std::stoi(substr, &converted, 2);
+				try
+				{
+					v = std::stoi(substr, &converted, 2);
+				}
+				catch (const std::invalid_argument &)
+				{
+					throw ParseError("invalid binary value");
+				}
+				catch (const std::out_of_range &)
+				{
+					throw ParseError("invalid binary value");
+				}
 				if (converted != substr.length())
 					throw ParseError("invalid binary value");
 			}
@@ -148,7 +159,7 @@ AccessProperty AccessProperty::Parse(int prop, String value)
 		case StructProperty::Float:
 		{
 			if (properties[prop].Name == "temp")
-				changeProperty.propertyValue = format::StringToTemperature(value, GameController::Ref().GetTemperatureScale());
+				changeProperty.propertyValue = format::StringToTemperature(value, temperatureScale);
 			else
 				changeProperty.propertyValue = value.ToNumber<float>();
 		}

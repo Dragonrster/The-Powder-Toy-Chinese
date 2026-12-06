@@ -11,7 +11,6 @@
 #include "common/String.h"
 #include "graphics/Graphics.h"
 #include "common/Localization.h"
-#include "gui/dialogues/ErrorMessage.h"
 #include "prefs/Prefs.h"
 #include "lua/CommandInterface.h"
 #include "Config.h"
@@ -44,7 +43,7 @@ void Client::MigrateStampsDef()
 	{
 		return;
 	}
-	for (auto i = 0; i < int(data.size()); i += 10)
+	for (auto i = 0; i + 10 <= int(data.size()); i += 10)
 	{
 		stampIDs.push_back(ByteString(data.data() + i, data.data() + i + 10));
 	}
@@ -99,9 +98,16 @@ void Client::AddServerNotification(ServerNotification notification)
 	notifyNewNotification(notification);
 }
 
-std::vector<ServerNotification> Client::GetServerNotifications()
+const std::vector<ServerNotification> &Client::GetServerNotifications() const
 {
 	return serverNotifications;
+}
+
+std::vector<ServerNotification> Client::TakeServerNotifications()
+{
+	std::vector<ServerNotification> result;
+	std::swap(result, serverNotifications);
+	return result;
 }
 
 void Client::BeginStartupRequest()
@@ -202,9 +208,16 @@ void Client::Tick()
 	}
 }
 
-std::optional<UpdateInfo> Client::GetUpdateInfo()
+const std::optional<UpdateInfo> &Client::GetUpdateInfo() const
 {
 	return updateInfo;
+}
+
+std::optional<UpdateInfo> Client::TakeUpdateInfo()
+{
+	std::optional<UpdateInfo> result;
+	std::swap(result, updateInfo);
+	return result;
 }
 
 void Client::notifyUpdateAvailable()
@@ -315,25 +328,24 @@ void Client::DeleteStamp(ByteString stampID)
 	}
 }
 
-void Client::RenameStamp(ByteString stampID, ByteString newName)
+std::optional<ByteString> Client::RenameStamp(ByteString stampID, ByteString newName)
 {
 	auto oldPath = ByteString::Build(STAMPS_DIR, PATH_SEP_CHAR, stampID, ".stm");
 	auto newPath = ByteString::Build(STAMPS_DIR, PATH_SEP_CHAR, newName, ".stm");
 
 	if (Platform::FileExists(newPath))
 	{
-		new ErrorMessage(Localization::Ref().Tr("client.error_renaming_stamp"), Localization::Ref().Tr("client.error_stamp_exists"));
-		return;
+		return Localization::Ref().Tr("client.error_stamp_exists").ToUtf8();
 	}
 
 	if (!Platform::RenameFile(oldPath, newPath, false))
 	{
-		new ErrorMessage(Localization::Ref().Tr("client.error_renaming_stamp"), Localization::Ref().Tr("client.error_stamp_rename_failed"));
-		return;
+		return Localization::Ref().Tr("client.error_stamp_rename_failed").ToUtf8();
 	}
 
 	std::replace(stampIDs.begin(), stampIDs.end(), stampID, newName);
 	WriteStamps();
+	return std::nullopt;
 }
 
 ByteString Client::AddStamp(std::unique_ptr<GameSave> saveData)
@@ -362,15 +374,15 @@ ByteString Client::AddStamp(std::unique_ptr<GameSave> saveData)
 
 	Platform::MakeDirectory(STAMPS_DIR);
 
-	Bson stampInfo;
+	Json::Value stampInfo;
 	stampInfo["type"] = "stamp";
 	stampInfo["username"] = authUser ? authUser->Username : ByteString("");
 	stampInfo["name"] = filename;
-	stampInfo["date"] = int64_t(now);
-	if (authors.GetSize() != 0)
+	stampInfo["date"] = Json::Value::UInt64(now);
+	if (authors.size() != 0)
 	{
 		// This is a stamp, always append full authorship info (even if same user)
-		stampInfo["links"].Append(Client::Ref().authors);
+		stampInfo["links"].append(Client::Ref().authors);
 	}
 	saveData->authors = stampInfo;
 
@@ -475,28 +487,27 @@ std::unique_ptr<SaveFile> Client::LoadSaveFile(ByteString filename)
 
 // stamp-specific wrapper for MergeAuthorInfo
 // also used for clipboard and lua stamps
-void Client::MergeStampAuthorInfo(const Bson &stampAuthors)
+void Client::MergeStampAuthorInfo(Json::Value stampAuthors)
 {
-	if (stampAuthors.GetSize())
+	if (stampAuthors.size())
 	{
 		// when loading stamp/clipboard, only append info to authorship info (since we aren't replacing the save)
 		// unless there is nothing loaded currently, then set authors directly
-		if (authors.GetSize())
+		if (authors.size())
 		{
-			auto links = stampAuthors.Get("links", Bson::Type::arrayValue);
 			// Don't add if it's exactly the same
-			if (links.GetSize() == 1 && links[0] == Client::Ref().authors)
+			if (stampAuthors["links"].size() == 1 && stampAuthors["links"][0] == Client::Ref().authors)
 				return;
-			if (authors["username"] != stampAuthors.Get("username", ByteString("")))
+			if (authors["username"] != stampAuthors["username"])
 			{
 				// 2nd arg of MergeAuthorInfo needs to be an array
-				Bson toAdd;
-				toAdd.Append(stampAuthors);
+				Json::Value toAdd;
+				toAdd.append(stampAuthors);
 				MergeAuthorInfo(toAdd);
 			}
-			else if (links.GetSize())
+			else if (stampAuthors["links"].size())
 			{
-				MergeAuthorInfo(links);
+				MergeAuthorInfo(stampAuthors["links"]);
 			}
 		}
 		else
@@ -505,38 +516,38 @@ void Client::MergeStampAuthorInfo(const Bson &stampAuthors)
 }
 
 // linksToAdd is an array (NOT an object) of links to add to authors["links"]
-void Client::MergeAuthorInfo(const Bson &linksToAdd)
+void Client::MergeAuthorInfo(Json::Value linksToAdd)
 {
-	for (auto &link : linksToAdd.As<Bson::Array>())
+	for (Json::Value::ArrayIndex i = 0; i < linksToAdd.size(); i++)
 	{
 		// link is the same exact json we have open, don't do anything
-		if (link == authors)
+		if (linksToAdd[i] == authors)
 			return;
 
 		bool hasLink = false;
-		for (Json::Value::ArrayIndex j = 0; j < authors["links"].GetSize(); j++)
+		for (Json::Value::ArrayIndex j = 0; j < authors["links"].size(); j++)
 		{
 			// check everything in authors["links"] to see if it's the same json as what we are already adding
-			if (authors["links"][j] == link)
+			if (authors["links"][j] == linksToAdd[i])
 				hasLink = true;
 		}
 		if (!hasLink)
-			authors["links"].Append(link);
+			authors["links"].append(linksToAdd[i]);
 	}
 }
 
 // load current authors information into a json value (when saving everything: stamps, clipboard, local saves, and online saves)
-void Client::SaveAuthorInfo(Bson &saveInto) const
+void Client::SaveAuthorInfo(Json::Value *saveInto)
 {
-	if (authors.GetSize() != 0)
+	if (authors.size() != 0)
 	{
 		// Different username? Save full original save info
-		if (authors.Get("username", ByteString("")) != saveInto["username"])
-			saveInto["links"].Append(authors);
+		if (authors["username"] != (*saveInto)["username"])
+			(*saveInto)["links"].append(authors);
 		// This is probalby the same save
 		// Don't append another layer of links, just keep existing links
-		else if (auto links = authors.Get("links", Bson::Type::arrayValue); links.GetSize())
-			saveInto["links"] = links;
+		else if (authors["links"].size())
+			(*saveInto)["links"] = authors["links"];
 	}
 }
 

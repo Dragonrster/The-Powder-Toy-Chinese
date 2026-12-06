@@ -3,6 +3,7 @@
 #include "SimulationConfig.h"
 #include "common/String.h"
 #include "common/Localization.h"
+#include <cstring>
 
 inline ByteString VersionInfo()
 {
@@ -45,21 +46,28 @@ inline ByteString IntroText()
 	auto tr = [](const char *key) { return Localization::Ref().Tr(key).ToUtf8(); };
 	ByteStringBuilder sb;
 	sb << tr("intro.title_prefix") << APPNAME << tr("intro.title_after_name") << DISPLAY_VERSION[0] << "." << DISPLAY_VERSION[1] << tr("intro.title_after_version")
-	      << tr("intro.control.copy_paste_cut")
+	      << tr("intro.f1_hint")
+	      << "\n"
 	      << tr("intro.material.hover")
 	      << tr("intro.material.pick")
 	      << tr("intro.draw.freeform")
+	      << "\n"
+	      << tr("intro.tool.size")
+	      << tr("intro.tool.sample")
+	      << tr("intro.control.copy_paste_cut")
+	      << tr("intro.paste.rotate")
 	      << tr("intro.draw.straight")
 	      << tr("intro.draw.rectangles")
 	      << tr("intro.draw.flood_fill")
-	      << tr("intro.tool.size")
-	      << tr("intro.tool.sample")
-	      << tr("intro.tool.undo")
-	      << tr("intro.zoom.tool")
+	      << "\n"
 	      << tr("intro.sim.pause")
+	      << tr("intro.tool.undo")
 	      << tr("intro.save.stamps")
-	      << tr("intro.screenshot")
+	      << "\n"
+	      << tr("intro.view_modes")
 	      << tr("intro.hud.debug")
+	      << tr("intro.zoom.tool")
+	      << tr("intro.highlight")
 	      << "\n";
 	if constexpr (BETA)
 	{
@@ -69,6 +77,10 @@ inline ByteString IntroText()
 	else
 	{
 		sb << tr("intro.online.register") << "\br" << SERVER << "/Register.html\n";
+	}
+	if constexpr (std::string_view(IDENT_PLATFORM) == "EMSCRIPTEN")
+	{
+		sb << tr("intro.web.local_saves_warning");
 	}
 	sb << tr("intro.version_prefix") << VersionInfo();
 	return sb.Build();

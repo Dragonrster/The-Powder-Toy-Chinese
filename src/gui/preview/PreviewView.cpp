@@ -517,11 +517,11 @@ void PreviewView::ShowFromNewerVersion()
 {
 	if (fromUnstableVersion)
 	{
-		new InformationMessage("This save is from a snapshot or a beta version", String::Build("Please get the snapshot or beta version at ", SERVER), false);
+		new InformationMessage(Localization::Ref().Tr("preview.error_snapshot_title"), String::Build(Localization::Ref().Tr("preview.error_snapshot_message"), SERVER), false);
 	}
 	else if (fromNewerVersion)
 	{
-		new InformationMessage("This save is from a newer version", String::Build("Please update TPT in game or at ", SERVER), false);
+		new InformationMessage(Localization::Ref().Tr("preview.error_newer_version_title"), String::Build(Localization::Ref().Tr("preview.error_newer_version_message"), SERVER), false);
 	}
 }
 
@@ -563,13 +563,13 @@ void PreviewView::NotifySaveChanged(PreviewModel * sender)
 		{
 			authorDateLabel->SetText("\bg" + Localization::Ref().Tr("preview.author") + "\bw " + save->userName.FromUtf8() + " \bg" + dateType + " \bw" + format::UnixtimeToDateMini(save->updatedDate).FromAscii());
 		}
-		auto user = Client::Ref().GetAuthUser();
-		if (user && save->userName == user->Username)
+		if (save->IsOwn())
 			userIsAuthor = true;
 		else
 			userIsAuthor = false;
 		viewsLabel->SetText(String::Build("\bg", Localization::Ref().Tr("preview.views"), "\bw ", save->Views));
 		saveDescriptionLabel->SetText(save->Description);
+		auto user = Client::Ref().GetAuthUser();
 		if(save->Favourite)
 		{
 			favButton->Enabled = true;
