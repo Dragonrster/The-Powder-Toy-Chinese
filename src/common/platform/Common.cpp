@@ -11,6 +11,19 @@
 
 namespace Platform
 {
+namespace
+{
+	// MSVC exposes _fileno, POSIX platforms use fileno
+	int StdErrFileno()
+	{
+#if defined(_WIN32)
+		return _fileno(stderr);
+#else
+		return fileno(stderr);
+#endif
+	}
+} // namespace
+
 
 std::string originalCwd;
 std::string sharedCwd;
@@ -62,7 +75,7 @@ bool ReadFile(std::vector<char> &fileData, ByteString filename)
 	if (f && fileData.size()) f.read(fileData.data(), fileData.size());
 	if (!f)
 	{
-		if (_fileno(stderr) != -1)
+		if (StdErrFileno() != -1)
 		{
 			std::cerr << "ReadFile: " << filename << ": " << strerror(errno) << std::endl;
 		}
@@ -94,7 +107,7 @@ bool WriteFile(std::span<const char> fileData, ByteString filename)
 	}
 	if (!ok)
 	{
-		if (_fileno(stderr) != -1)
+		if (StdErrFileno() != -1)
 		{
 			std::cerr << "WriteFile: " << filename << ": " << strerror(errno) << std::endl;
 		}
