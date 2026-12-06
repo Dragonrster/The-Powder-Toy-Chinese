@@ -4,6 +4,7 @@
 #include "Config.h"
 #include <memory>
 #include <cstring>
+#include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <sys/stat.h>
@@ -61,7 +62,10 @@ bool ReadFile(std::vector<char> &fileData, ByteString filename)
 	if (f && fileData.size()) f.read(fileData.data(), fileData.size());
 	if (!f)
 	{
-		std::cerr << "ReadFile: " << filename << ": " << strerror(errno) << std::endl;
+		if (_fileno(stderr) != -1)
+		{
+			std::cerr << "ReadFile: " << filename << ": " << strerror(errno) << std::endl;
+		}
 		return false;
 	}
 	return true;
@@ -90,7 +94,10 @@ bool WriteFile(std::span<const char> fileData, ByteString filename)
 	}
 	if (!ok)
 	{
-		std::cerr << "WriteFile: " << filename << ": " << strerror(errno) << std::endl;
+		if (_fileno(stderr) != -1)
+		{
+			std::cerr << "WriteFile: " << filename << ": " << strerror(errno) << std::endl;
+		}
 		if (replace)
 		{
 			RemoveFile(writeFileName);

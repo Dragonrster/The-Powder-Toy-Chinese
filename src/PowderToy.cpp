@@ -433,6 +433,14 @@ int Main(int argc, char *argv[])
 	{
 		FILE *new_stdout = freopen("stdout.log", "w", stdout);
 		FILE *new_stderr = freopen("stderr.log", "w", stderr);
+		if (!new_stdout)
+		{
+			new_stdout = freopen("NUL", "w", stdout);
+		}
+		if (!new_stderr)
+		{
+			new_stderr = freopen("NUL", "w", stderr);
+		}
 		if (!new_stdout || !new_stderr)
 		{
 			Platform::Exit(42);

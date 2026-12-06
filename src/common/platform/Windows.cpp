@@ -399,6 +399,17 @@ void SetupCrt()
 {
 	_setmode(0, _O_BINARY);
 	_setmode(1, _O_BINARY);
+	// GUI applications launched without a console have invalid std streams;
+	// bind them to NUL so that diagnostics never fail with a CRT
+	// invalid-parameter fastfail.
+	if (_fileno(stdout) == -1)
+	{
+		freopen("NUL", "w", stdout);
+	}
+	if (_fileno(stderr) == -1)
+	{
+		freopen("NUL", "w", stderr);
+	}
 	SetConsoleCP(CP_UTF8);
 	SetConsoleOutputCP(CP_UTF8);
 	if constexpr (DEBUG)

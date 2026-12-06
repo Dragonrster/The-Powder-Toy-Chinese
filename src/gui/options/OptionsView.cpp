@@ -239,23 +239,6 @@ OptionsView::OptionsView() : ui::Window(ui::Point(-1, -1), ui::Point(320, 340))
 		return std::make_pair(textbox, preview);
 	};
 
-	language = addDropDown(Localization::Ref().Tr("options.language"), {
-		{ ByteString("English").FromUtf8(), 0 },
-		{ ByteString("\xe7\xae\x80\xe4\xbd\x93\xe4\xb8\xad\xe6\x96\x87").FromUtf8(), 1 },
-		{ ByteString("\xe7\xb9\x81\xe9\xab\x94\xe4\xb8\xad\xe6\x96\x87").FromUtf8(), 2 },
-		{ ByteString("Deutsch").FromUtf8(), 3 },
-		{ ByteString("Espa\xc3\xb1ol").FromUtf8(), 4 },
-		{ ByteString("Fran\xc3\xa7" "ais").FromUtf8(), 5 },
-		{ ByteString("Italiano").FromUtf8(), 6 },
-		{ ByteString("\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e").FromUtf8(), 7 },
-		{ ByteString("\xed\x95\x9c\xea\xb5\xad\xec\x96\xb4").FromUtf8(), 8 },
-		{ ByteString("Portugu\xc3\xaas").FromUtf8(), 9 },
-		{ ByteString("\xd0\xa0\xd1\x83\xd1\x81\xd1\x81\xd0\xba\xd0\xb8\xd0\xb9").FromUtf8(), 10 },
-		{ ByteString("\xe6\x96\x87\xe8\xa8\x80").FromUtf8(), 11 },
-	}, [this] {
-		c->SetLanguage(language->GetOption().second);
-	});
-	addSeparator();
 	heatSimulation = addCheckbox(0, Localization::Ref().Tr("options.heat_simulation"), Localization::Ref().Tr("options.heat_simulation.info"), [this] {
 		c->SetHeatSimulation(heatSimulation->GetChecked());
 	});
@@ -356,6 +339,22 @@ OptionsView::OptionsView() : ui::Window(ui::Point(-1, -1), ui::Point(320, 340))
 	});
 	currentY -= 6;
 	addSeparator();
+	language = addDropDown(Localization::Ref().Tr("options.language"), {
+		{ ByteString("English").FromUtf8(), 0 },
+		{ ByteString("\xe7\xae\x80\xe4\xbd\x93\xe4\xb8\xad\xe6\x96\x87").FromUtf8(), 1 },
+		{ ByteString("\xe7\xb9\x81\xe9\xab\x94\xe4\xb8\xad\xe6\x96\x87").FromUtf8(), 2 },
+		{ ByteString("Deutsch").FromUtf8(), 3 },
+		{ ByteString("Espa\xc3\xb1ol").FromUtf8(), 4 },
+		{ ByteString("Fran\xc3\xa7" "ais").FromUtf8(), 5 },
+		{ ByteString("Italiano").FromUtf8(), 6 },
+		{ ByteString("\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e").FromUtf8(), 7 },
+		{ ByteString("\xed\x95\x9c\xea\xb5\xad\xec\x96\xb4").FromUtf8(), 8 },
+		{ ByteString("Portugu\xc3\xaas").FromUtf8(), 9 },
+		{ ByteString("\xd0\xa0\xd1\x83\xd1\x81\xd1\x81\xd0\xba\xd0\xb8\xd0\xb9").FromUtf8(), 10 },
+		{ ByteString("\xe6\x96\x87\xe8\xa8\x80").FromUtf8(), 11 },
+	}, [this] {
+		c->SetLanguage(language->GetOption().second);
+	});
 	if (FORCE_WINDOW_FRAME_OPS != forceWindowFrameOpsHandheld)
 	{
 		std::vector<std::pair<String, int>> options;
@@ -499,7 +498,6 @@ OptionsView::OptionsView() : ui::Window(ui::Point(-1, -1), ui::Point(320, 340))
 		Client::Ref().BeginStartupRequest();
 	});
 	UpdateStartupRequestStatus();
-	currentY += 13;
 	redirectStd = addCheckbox(0, Localization::Ref().Tr("options.redirect_std"), Localization::Ref().Tr("options.redirect_std.info"), [this] {
 		c->SetRedirectStd(redirectStd->GetChecked());
 	});
